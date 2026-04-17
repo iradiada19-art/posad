@@ -165,7 +165,9 @@ def get_latest_post():
 
 def find_buy_ticket_link(article_url: str):
     """
-    Ищем на странице новости кнопку/ссылку 'Купить билет'
+    Ищем в статье ссылку на покупку билета через YClients.
+    Например:
+    https://b527787.yclients.com/company/...
     """
     try:
         soup = fetch_html(article_url)
@@ -173,9 +175,18 @@ def find_buy_ticket_link(article_url: str):
         logger.exception("Не удалось открыть страницу новости %s: %s", article_url, e)
         return None
 
+    # 1. Приоритет: ссылка YClients
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        href_lower = href.lower()
+
+        if "yclients.com/company/" in href_lower:
+            return href if href.startswith("http") else urljoin(article_url, href)
+
+    # 2. Запасной вариант: текст кнопки
     for a in soup.find_all("a", href=True):
         text = " ".join(a.get_text(" ", strip=True).lower().split())
-        if "купить билет" in text or text == "купить" or "билет" in text:
+        if "купить билет" in text or text == "купить":
             return urljoin(article_url, a["href"])
 
     return None
@@ -298,7 +309,6 @@ async def handle_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ================= AUTO CHECK =================
 async def daily_check(application: Application):
     """
-    ВАЖНО:
     APScheduler вызывает эту функцию без telegram context.
     Поэтому передаем сюда application и берем bot из него.
     """
@@ -341,7 +351,7 @@ async def post_init(application: Application):
     scheduler.add_job(
         daily_check,
         trigger=CronTrigger(hour=12, minute=0),
-        args=[application],  # <-- вот это главное исправление
+        args=[application],
         id="daily_news_check",
         replace_existing=True,
     )
